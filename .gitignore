@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.tile-cache/
+.probe-kito/
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
