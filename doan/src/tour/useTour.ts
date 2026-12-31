@@ -45,7 +45,15 @@ export const tourActions = {
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}`);
         }
-        const index = (await response.json()) as TourIndex;
+        const raw = (await response.json()) as unknown;
+        if (
+          !raw ||
+          typeof raw !== "object" ||
+          !Array.isArray((raw as TourIndex).scenes)
+        ) {
+          throw new Error("Invalid tour index payload");
+        }
+        const index = raw as TourIndex;
         const sceneMap = indexScenes(index.scenes);
         tourStore.setState({ index, sceneMap, loading: false });
       } catch (error) {

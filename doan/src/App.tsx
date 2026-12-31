@@ -337,7 +337,18 @@ export default function App() {
     (hotspot: Hotspot) => {
       if (!hotspot.target) return;
       if (/^https?:\/\//i.test(hotspot.target)) {
-        window.open(hotspot.target, "_blank", "noopener,noreferrer");
+        try {
+          const parsed = new URL(hotspot.target);
+          if (
+            (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+            !parsed.username &&
+            !parsed.password
+          ) {
+            window.open(parsed.href, "_blank", "noopener,noreferrer");
+          }
+        } catch {
+          // Ignore malformed external URLs.
+        }
         return;
       }
       navigateToScene(hotspot.target);

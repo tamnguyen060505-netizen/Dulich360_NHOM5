@@ -120,8 +120,12 @@ export function ShareDialog({
   const downloadQr = () => {
     const canvas = canvasRef.current;
     if (!canvas || qrFailed) return;
+    const safeName = (scene?.name ?? "hcmc3d")
+      .replace(/[^a-zA-Z0-9._-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 64) || "hcmc3d";
     const link = document.createElement("a");
-    link.download = `${scene?.name ?? "hcmc3d"}-qr.png`;
+    link.download = `${safeName}-qr.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
   };

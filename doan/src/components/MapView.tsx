@@ -45,6 +45,7 @@ const tileUrl = (x: number, y: number, z: number) => {
 
 const tileImageCache = new Map<string, HTMLImageElement>();
 const MAX_CACHED_TILE_IMAGES = 256;
+const tileListeners = new Set<(ok: boolean) => void>();
 
 interface IndexedMarker extends MapMarker {
   nx: number;
@@ -88,8 +89,19 @@ export function MapView({
 
   useEffect(() => {
     unmountedRef.current = false;
+    const listener = (ok: boolean) => {
+      if (unmountedRef.current) return;
+      if (ok) {
+        setFailed(false);
+        schedulePaintRef.current();
+      } else {
+        setFailed(true);
+      }
+    };
+    tileListeners.add(listener);
     return () => {
       unmountedRef.current = true;
+      tileListeners.delete(listener);
       if (paintFrameRef.current) cancelAnimationFrame(paintFrameRef.current);
     };
   }, []);
@@ -221,18 +233,7 @@ export function MapView({
         const y = ty * TILE_SIZE - originY + halfY;
         if (cached && cached.complete && cached.naturalWidth > 0) {
           ctx.drawImage(cached, x, y, TILE_SIZE, TILE_SIZE);
-        } else if (cached) {
-          cached.addEventListener(
-            "load",
-            () => {
-              if (!unmountedRef.current) {
-                setFailed(false);
-                schedulePaintRef.current();
-              }
-            },
-            { once: true },
-          );
-        } else {
+        } else if (!cached) {
           const image = new Image();
           image.crossOrigin = "anonymous";
           tileImageCache.set(url, image);
@@ -245,16 +246,15 @@ export function MapView({
             "error",
             () => {
               if (tileImageCache.get(url) === image) tileImageCache.delete(url);
-              if (!unmountedRef.current) setFailed(true);
+              for (const notify of tileListeners) notify(false);
             },
             { once: true },
           );
           image.addEventListener(
             "load",
             () => {
-              if (!unmountedRef.current && tileImageCache.get(url) === image) {
-                setFailed(false);
-                schedulePaintRef.current();
+              if (tileImageCache.get(url) === image) {
+                for (const notify of tileListeners) notify(true);
               }
             },
             { once: true },
