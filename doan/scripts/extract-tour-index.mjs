@@ -389,12 +389,12 @@ async function main() {
   const index = {
     generatedAt: new Date().toISOString(),
     site: SITE,
-    api: apiBase,
-    idPath: ID_PATH,
+    api: "",
+    idPath: "",
     languages: Array.isArray(languages)
-      ? languages.map((l) => ({ id: l.id, label: l.display_name, flag: l.image }))
+      ? languages.map((l) => ({ id: l.id, label: l.display_name, flag: "" }))
       : [],
-    collections: entries.map((e) => ({ id: e.id, file: e.file })),
+    collections: entries.map((e) => ({ id: e.id, file: "" })),
     groups: Array.isArray(groups) ? groups : (groups?.data ?? []),
     gallery: galleryAlbums,
     autoTours: (Array.isArray(autoTours) ? autoTours : []).map((tour) => {

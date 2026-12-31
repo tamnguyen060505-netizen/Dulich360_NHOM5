@@ -40,6 +40,7 @@ import {
   parseDeepLink,
   type LookAt,
 } from "./tour/deepLink";
+import { sanitizeExternalUrl } from "./tour/external";
 import {
   HTML_LANG_MAP,
   LANGUAGE_DISPLAY_LABELS,
@@ -47,6 +48,7 @@ import {
   getSceneLabel,
   getUiText,
 } from "./tour/i18n";
+import { getCollectionNeighbors } from "./tour/search";
 import { useStore } from "./tour/store";
 import type { Hotspot, Scene } from "./tour/types";
 import { lookupScene, tourActions, tourStore } from "./tour/useTour";
@@ -233,22 +235,10 @@ export default function App() {
   );
 
   // Sibling scenes in the current collection for quick Prev / Next stepping.
-  const collectionNeighbors = useMemo(() => {
-    if (!index || !currentScene) return { prev: null, next: null, position: 0, total: 0 };
-    const siblings = index.scenes.filter(
-      (s) => s.collection === currentScene.collection,
-    );
-    const idx = siblings.findIndex((s) => s.name === currentScene.name);
-    if (idx < 0 || siblings.length <= 1) {
-      return { prev: null, next: null, position: 1, total: siblings.length };
-    }
-    return {
-      prev: siblings[(idx - 1 + siblings.length) % siblings.length],
-      next: siblings[(idx + 1) % siblings.length],
-      position: idx + 1,
-      total: siblings.length,
-    };
-  }, [index, currentScene]);
+  const collectionNeighbors = useMemo(
+    () => (index ? getCollectionNeighbors(index.scenes, currentScene) : { prev: null, next: null, position: 0, total: 0 }),
+    [index, currentScene],
+  );
 
   const initialLookAtForScene =
     currentScene && pendingLookAt?.scene === currentScene.name
@@ -337,17 +327,9 @@ export default function App() {
     (hotspot: Hotspot) => {
       if (!hotspot.target) return;
       if (/^https?:\/\//i.test(hotspot.target)) {
-        try {
-          const parsed = new URL(hotspot.target);
-          if (
-            (parsed.protocol === "https:" || parsed.protocol === "http:") &&
-            !parsed.username &&
-            !parsed.password
-          ) {
-            window.open(parsed.href, "_blank", "noopener,noreferrer");
-          }
-        } catch {
-          // Ignore malformed external URLs.
+        const safeUrl = sanitizeExternalUrl(hotspot.target);
+        if (safeUrl) {
+          window.open(safeUrl, "_blank", "noopener,noreferrer");
         }
         return;
       }

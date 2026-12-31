@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { proxyAssetUrl } from "../engine/cube";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import { sanitizeExternalUrl } from "../tour/external";
 import { getUiText } from "../tour/i18n";
 import type { GalleryAlbum, Scene } from "../tour/types";
 import {
@@ -113,7 +114,7 @@ export function Gallery({
                   <div className="gallery__videos">
                     {sceneVideos.map((video) => {
                       const thumb = proxyAssetUrl(video.thumbnail);
-                      const href = safeHttpUrl(video.url, site);
+                      const href = sanitizeExternalUrl(video.url, site);
                       if (!href) return null;
                       return (
                         <a
@@ -293,18 +294,6 @@ export function Gallery({
       )}
     </div>
   );
-}
-
-function safeHttpUrl(value: string | null, base: string): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(value, base);
-    return url.protocol === "http:" || url.protocol === "https:"
-      ? url.href
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 export default Gallery;

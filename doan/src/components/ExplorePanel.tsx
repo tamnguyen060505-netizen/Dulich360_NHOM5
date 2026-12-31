@@ -13,8 +13,8 @@ import {
   getCollectionLabel,
   getSceneLabel,
   getUiText,
-  normalizeSearchText,
 } from "../tour/i18n";
+import { buildSearchIndex, filterSearchIndex } from "../tour/search";
 import type { Scene } from "../tour/types";
 import {
   ClockIcon,
@@ -32,13 +32,6 @@ export interface ExplorePanelProps {
   language: string;
   onSelect: (sceneName: string) => void;
   onClose: () => void;
-}
-
-interface SearchRecord {
-  scene: Scene;
-  label: string;
-  collectionLabel: string;
-  haystack: string;
 }
 
 export function ExplorePanel({
@@ -113,50 +106,15 @@ export function ExplorePanel({
   };
 
   // Precompute normalized diacritic-folded haystacks once per language.
-  const searchIndex = useMemo<SearchRecord[]>(() => {
-    return scenes.map((scene) => {
-      const label = getSceneLabel(scene, language);
-      const collectionLabel = getCollectionLabel(scene.collection, language);
-      const allLabels = [
-        label,
-        scene.label,
-        scene.title,
-        scene.name,
-        collectionLabel,
-        ...(scene.labels ? Object.values(scene.labels) : []),
-      ];
-      return {
-        scene,
-        label,
-        collectionLabel,
-        haystack: normalizeSearchText(allLabels.join(" ")),
-      };
-    });
-  }, [scenes, language]);
+  const searchIndex = useMemo(
+    () => buildSearchIndex(scenes, language),
+    [scenes, language],
+  );
 
-  const { results: searchResults, totalMatches } = useMemo(() => {
-    const needle = normalizeSearchText(deferredQuery);
-    const terms = needle ? needle.split(" ") : [];
-    const matched: SearchRecord[] = [];
-    let total = 0;
-
-    for (const record of searchIndex) {
-      if (
-        collectionFilter !== "all" &&
-        record.scene.collection !== collectionFilter
-      ) {
-        continue;
-      }
-      if (terms.length > 0 && !terms.every((term) => record.haystack.includes(term))) {
-        continue;
-      }
-      total++;
-      if (matched.length < 60) {
-        matched.push(record);
-      }
-    }
-    return { results: matched, totalMatches: total };
-  }, [searchIndex, deferredQuery, collectionFilter]);
+  const { results: searchResults, totalMatches } = useMemo(
+    () => filterSearchIndex(searchIndex, deferredQuery, collectionFilter, 60),
+    [searchIndex, deferredQuery, collectionFilter],
+  );
 
   const recentScenes = useMemo(() => {
     const out: Scene[] = [];
