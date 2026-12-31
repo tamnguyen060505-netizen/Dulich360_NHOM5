@@ -364,6 +364,8 @@ function projectHotspots(
   const upZ = cosYaw * sinPitch;
 
   const { tanHalfX, tanHalfY } = mfovTangents(view.fov, width / height);
+  const safeTanX = Math.max(1e-4, tanHalfX);
+  const safeTanY = Math.max(1e-4, tanHalfY);
 
   for (const hotspot of scene.hotspots) {
     const dir = sphericalToDirection(hotspot.ath, hotspot.atv);
@@ -376,8 +378,8 @@ function projectHotspots(
     const rx = dir.x * rightX + dir.z * rightZ;
     const uy = dir.x * upX + dir.y * upY + dir.z * upZ;
 
-    const ndcX = rx / depth / tanHalfX;
-    const ndcY = uy / depth / tanHalfY;
+    const ndcX = rx / depth / safeTanX;
+    const ndcY = uy / depth / safeTanY;
 
     const x = (ndcX * 0.5 + 0.5) * width;
     const y = (0.5 - ndcY * 0.5) * height;

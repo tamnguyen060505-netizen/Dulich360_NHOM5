@@ -411,11 +411,27 @@ export function mfovTangents(
   return { tanHalfX: tanHalf * aspect, tanHalfY: tanHalf };
 }
 
-/** Rewrites an upstream CMC Telecom S3 asset URL to use the local `/tile` proxy. */
+/**
+ * Rewrites an upstream CMC Telecom S3 asset URL to use the local `/tile` proxy,
+ * and rejects unsafe URL schemes (e.g. `javascript:`, `data:`).
+ */
 export function proxyAssetUrl(url: string | null | undefined): string | null {
   if (!url) return null;
-  if (url.startsWith("https://s3.hcm-1.cloud.cmctelecom.vn/")) {
-    return `${TILE_PROXY_PREFIX}/${url.slice("https://s3.hcm-1.cloud.cmctelecom.vn/".length)}`;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("https://s3.hcm-1.cloud.cmctelecom.vn/")) {
+    return `${TILE_PROXY_PREFIX}/${trimmed.slice("https://s3.hcm-1.cloud.cmctelecom.vn/".length)}`;
   }
-  return url;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.href;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }

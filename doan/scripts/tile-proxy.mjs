@@ -78,8 +78,61 @@ function validateUpstreamTarget(rawPath) {
   };
 }
 
+const ALLOWED_ORIGINS = new Set(
+  (
+    process.env.ALLOWED_ORIGIN ??
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
+  )
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+);
+
+function corsHeaders(request) {
+  const origin = request.headers.origin;
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    return {
+      "Access-Control-Allow-Origin": origin,
+      Vary: "Origin",
+    };
+  }
+  return { Vary: "Origin" };
+}
+
+function isValidImageSignature(buffer, contentType) {
+  if (!buffer || buffer.byteLength < 12) return false;
+  if (contentType === "image/jpeg") {
+    return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (contentType === "image/png") {
+    return (
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a
+    );
+  }
+  if (contentType === "image/webp") {
+    return (
+      buffer[0] === 0x52 &&
+      buffer[1] === 0x49 &&
+      buffer[2] === 0x46 &&
+      buffer[3] === 0x46 &&
+      buffer[8] === 0x57 &&
+      buffer[9] === 0x45 &&
+      buffer[10] === 0x42 &&
+      buffer[11] === 0x50
+    );
+  }
+  return false;
+}
+
 function isAllowedUpstreamContentType(headerValue) {
-  if (!headerValue) return true;
+  if (!headerValue) return false;
   const mime = headerValue.split(";")[0].trim().toLowerCase();
   return (
     mime === "image/jpeg" ||
@@ -151,12 +204,13 @@ function touchCacheFile(file, size) {
   cacheBytes += size;
 }
 
-async function serveFromCache(cacheKey, contentType, method, response) {
+async function serveFromCache(cacheKey, contentType, method, request, response) {
   const file = cachePathFor(cacheKey);
   let info;
   try {
     await ensureCacheIndex();
     info = await stat(file);
+    if (!info.isFile()) return false;
   } catch {
     return false;
   }
@@ -167,7 +221,7 @@ async function serveFromCache(cacheKey, contentType, method, response) {
     "Content-Length": info.size,
     "Cache-Control": "public, max-age=31536000, immutable",
     "X-Content-Type-Options": "nosniff",
-    "Access-Control-Allow-Origin": "*",
+    ...corsHeaders(request),
     "X-Tile-Cache": "hit",
   });
   if (method === "HEAD") {
@@ -211,6 +265,7 @@ async function store(file, buffer) {
 async function readBoundedBuffer(upstreamResponse, limitBytes) {
   const declared = Number(upstreamResponse.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > limitBytes) {
+    await upstreamResponse.body?.cancel().catch(() => {});
     return null;
   }
   if (!upstreamResponse.body) return Buffer.alloc(0);
@@ -218,7 +273,10 @@ async function readBoundedBuffer(upstreamResponse, limitBytes) {
   let total = 0;
   for await (const chunk of upstreamResponse.body) {
     total += chunk.byteLength;
-    if (total > limitBytes) return null;
+    if (total > limitBytes) {
+      await upstreamResponse.body.cancel().catch(() => {});
+      return null;
+    }
     chunks.push(chunk);
   }
   return Buffer.concat(chunks, total);
@@ -226,10 +284,11 @@ async function readBoundedBuffer(upstreamResponse, limitBytes) {
 
 const server = http.createServer(async (request, response) => {
   const method = request.method ?? "GET";
+  const cors = corsHeaders(request);
 
   if (method === "OPTIONS") {
     response.writeHead(204, {
-      "Access-Control-Allow-Origin": "*",
+      ...cors,
       "Access-Control-Allow-Methods": "GET,HEAD,OPTIONS",
       "Access-Control-Allow-Headers": "Accept",
     });
@@ -239,7 +298,7 @@ const server = http.createServer(async (request, response) => {
 
   if (method !== "GET" && method !== "HEAD") {
     response.writeHead(405, {
-      "Access-Control-Allow-Origin": "*",
+      ...cors,
       Allow: "GET, HEAD, OPTIONS",
     });
     response.end("method not allowed");
@@ -252,7 +311,7 @@ const server = http.createServer(async (request, response) => {
     decodedPath = decodeURIComponent(url.pathname);
   } catch {
     response.writeHead(400, {
-      "Access-Control-Allow-Origin": "*",
+      ...cors,
       "Cache-Control": "no-store",
     });
     response.end("malformed tile path");
@@ -262,7 +321,7 @@ const server = http.createServer(async (request, response) => {
   const target = validateUpstreamTarget(decodedPath);
   if (!target) {
     response.writeHead(403, {
-      "Access-Control-Allow-Origin": "*",
+      ...cors,
       "Cache-Control": "no-store",
     });
     response.end("forbidden");
@@ -270,7 +329,13 @@ const server = http.createServer(async (request, response) => {
   }
 
   if (
-    await serveFromCache(target.cacheKey, target.contentType, method, response)
+    await serveFromCache(
+      target.cacheKey,
+      target.contentType,
+      method,
+      request,
+      response,
+    )
   ) {
     return;
   }
@@ -279,11 +344,13 @@ const server = http.createServer(async (request, response) => {
     const upstream = await fetch(target.upstreamUrl, {
       method: method === "HEAD" ? "HEAD" : "GET",
       headers: { Referer: REFERER },
+      redirect: "error",
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
     if (!upstream.ok) {
+      await upstream.body?.cancel().catch(() => {});
       response.writeHead(upstream.status, {
-        "Access-Control-Allow-Origin": "*",
+        ...cors,
         "Cache-Control": "no-store",
       });
       response.end();
@@ -291,8 +358,9 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (!isAllowedUpstreamContentType(upstream.headers.get("content-type"))) {
+      await upstream.body?.cancel().catch(() => {});
       response.writeHead(502, {
-        "Access-Control-Allow-Origin": "*",
+        ...cors,
         "Cache-Control": "no-store",
       });
       response.end("invalid upstream content type");
@@ -300,13 +368,14 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (method === "HEAD") {
+      await upstream.body?.cancel().catch(() => {});
       const len = upstream.headers.get("content-length");
       response.writeHead(200, {
         "Content-Type": target.contentType,
         ...(len ? { "Content-Length": len } : {}),
         "Cache-Control": "public, max-age=31536000, immutable",
         "X-Content-Type-Options": "nosniff",
-        "Access-Control-Allow-Origin": "*",
+        ...cors,
       });
       response.end();
       return;
@@ -314,8 +383,14 @@ const server = http.createServer(async (request, response) => {
 
     const buffer = await readBoundedBuffer(upstream, MAX_OBJECT_BYTES);
     if (!buffer) {
-      response.writeHead(502, { "Access-Control-Allow-Origin": "*" });
+      response.writeHead(502, { ...cors, "Cache-Control": "no-store" });
       response.end("upstream object too large");
+      return;
+    }
+
+    if (!isValidImageSignature(buffer, target.contentType)) {
+      response.writeHead(502, { ...cors, "Cache-Control": "no-store" });
+      response.end("invalid image payload");
       return;
     }
 
@@ -326,16 +401,19 @@ const server = http.createServer(async (request, response) => {
       "Content-Length": buffer.byteLength,
       "Cache-Control": "public, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",
-      "Access-Control-Allow-Origin": "*",
+      ...cors,
     });
     response.end(buffer);
   } catch {
     if (!response.headersSent) {
-      response.writeHead(502, { "Access-Control-Allow-Origin": "*" });
+      response.writeHead(502, { ...cors, "Cache-Control": "no-store" });
       response.end("upstream fetch failed");
     }
   }
 });
+
+server.requestTimeout = 20_000;
+server.headersTimeout = 10_000;
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`tile proxy listening on http://127.0.0.1:${PORT}`);

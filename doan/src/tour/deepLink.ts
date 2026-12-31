@@ -31,17 +31,29 @@ const LOOKAT_PATTERN =
 /** Reads the deep link from a query string. */
 export function parseDeepLink(search: string): DeepLink {
   const params = new URLSearchParams(search);
-  const scene = params.get("startscene") ?? undefined;
+  const rawScene = params.get("startscene");
+  const scene =
+    rawScene && rawScene.length <= 256 ? rawScene : undefined;
   const actions = params.get("startactions");
-  if (!actions) return { scene };
+  if (!actions || actions.length > 256) return { scene };
 
   const match = LOOKAT_PATTERN.exec(actions);
   if (!match) return { scene };
   const [hlookat, vlookat, fov] = match.slice(1).map(Number);
-  if (![hlookat, vlookat, fov].every(Number.isFinite)) return { scene };
+  if (
+    ![hlookat, vlookat, fov].every(Number.isFinite) ||
+    fov <= 0 ||
+    fov >= 180
+  ) {
+    return { scene };
+  }
   return {
     scene,
-    lookAt: { hlookat, vlookat, fov },
+    lookAt: {
+      hlookat,
+      vlookat: Math.max(-90, Math.min(90, vlookat)),
+      fov,
+    },
   };
 }
 

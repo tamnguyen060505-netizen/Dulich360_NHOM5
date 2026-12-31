@@ -66,14 +66,22 @@ const REMOTE = [
   },
 ];
 
+const FETCH_TIMEOUT_MS = 15_000;
+
 const fetchText = async (url, referer = REFERER) => {
-  const res = await fetch(url, { headers: { Referer: referer } });
+  const res = await fetch(url, {
+    headers: { Referer: referer },
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   return res.text();
 };
 
 const fetchJson = async (url) => {
-  const res = await fetch(url, { headers: { Referer: REFERER } });
+  const res = await fetch(url, {
+    headers: { Referer: REFERER },
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   return res.json();
 };
@@ -88,27 +96,15 @@ const tryJson = async (url, fallback) => {
   }
 };
 
-/**
- * Runs an API call that answers with plain text.
- *
- * The Google Maps key endpoint returns the key as a bare string rather than
- * as JSON.
- */
-const tryText = async (url, fallback) => {
-  try {
-    const res = await fetch(url, { headers: { Referer: REFERER } });
-    if (!res.ok) throw new Error(`${res.status} ${url}`);
-    const text = (await res.text()).trim();
-    return text || fallback;
-  } catch (error) {
-    console.warn(`${url}: ${error.message}`);
-    return fallback;
-  }
+const attr = (tag, name) => {
+  const m = tag.match(new RegExp(`(?:^|\\s)${name}="([^"]*)"`));
+  return m ? m[1] : undefined;
 };
 
-const attr = (tag, name) => {
-  const m = tag.match(new RegExp(`${name}="([^"]*)"`));
-  return m ? m[1] : undefined;
+const toFiniteNumber = (value, fallback = null) => {
+  if (value === undefined || value === null || value === "") return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
 };
 
 const decodeEntities = (s) =>
@@ -148,10 +144,10 @@ function parseScenes(xml) {
       name,
       title: decodeEntities(attr(attrs, "title") ?? name),
       thumbnail: attr(attrs, "thumburl"),
-      lat: attr(attrs, "lat") ? Number(attr(attrs, "lat")) : null,
-      lng: attr(attrs, "lng") ? Number(attr(attrs, "lng")) : null,
-      alt: attr(attrs, "alt") ? Number(attr(attrs, "alt")) : null,
-      heading: attr(attrs, "heading") ? Number(attr(attrs, "heading")) : null,
+      lat: toFiniteNumber(attr(attrs, "lat")),
+      lng: toFiniteNumber(attr(attrs, "lng")),
+      alt: toFiniteNumber(attr(attrs, "alt")),
+      heading: toFiniteNumber(attr(attrs, "heading")),
       parent: parent?.name ?? null,
       depth: stack.filter(Boolean).length,
     });
@@ -175,11 +171,11 @@ function parseScenes(xml) {
     const previewMatch = body.match(/<preview\s+url="([^"]+)"/);
 
     scene.view = {
-      hlookat: Number(attr(view, "hlookat") ?? 0),
-      vlookat: Number(attr(view, "vlookat") ?? 0),
-      fov: Number(attr(view, "fov") ?? 100),
-      fovmin: Number(attr(view, "fovmin") ?? 70),
-      fovmax: Number(attr(view, "fovmax") ?? 140),
+      hlookat: toFiniteNumber(attr(view, "hlookat"), 0),
+      vlookat: toFiniteNumber(attr(view, "vlookat"), 0),
+      fov: toFiniteNumber(attr(view, "fov"), 100),
+      fovmin: toFiniteNumber(attr(view, "fovmin"), 70),
+      fovmax: toFiniteNumber(attr(view, "fovmax"), 140),
     };
     scene.preview = previewMatch ? previewMatch[1] : null;
     scene.cube = cubeMatch
@@ -308,7 +304,8 @@ async function main() {
     [],
   );
 
-  // Map markers and the Google Maps configuration drive the 2D map.
+  // Map markers drive the 2D OpenStreetMap view. Do not fetch or embed
+  // third-party Google Maps API keys into the public static index.
   const mapMarkers = await tryJson(
     `${apiBase}/google_map/get/get_markers_google_map.php?id=${ID_PATH}`,
     [],
@@ -317,10 +314,7 @@ async function main() {
     `${apiBase}/google_map/get/get_googlemap_default.php?id=${ID_PATH}`,
     [],
   );
-  const googleMapKey = await tryText(
-    `${apiBase}/google_map/get/get_google_api_key.php?id=${ID_PATH}`,
-    null,
-  );
+  const googleMapKey = null;
   const minimapMarkers = await tryJson(
     `${apiBase}/minimap/get/get_markers.php?id=${ID_PATH}`,
     [],
