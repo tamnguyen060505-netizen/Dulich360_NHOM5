@@ -27,6 +27,7 @@ export interface ExplorePanelProps {
   mode: "explore" | "search";
   scenes: Scene[];
   sceneMap: Map<string, Scene>;
+  collectionMap?: Map<string, Scene[]>;
   visited: string[];
   currentSceneName: string | null;
   language: string;
@@ -38,6 +39,7 @@ export function ExplorePanel({
   mode,
   scenes,
   sceneMap,
+  collectionMap,
   visited,
   currentSceneName,
   language,
@@ -62,6 +64,9 @@ export function ExplorePanel({
   }, [mode]);
 
   const groups = useMemo(() => {
+    if (collectionMap && collectionMap.size > 0) {
+      return [...collectionMap.entries()];
+    }
     const map = new Map<string, Scene[]>();
     for (const scene of scenes) {
       const list = map.get(scene.collection);
@@ -69,7 +74,7 @@ export function ExplorePanel({
       else map.set(scene.collection, [scene]);
     }
     return [...map.entries()];
-  }, [scenes]);
+  }, [scenes, collectionMap]);
 
   // Keep accordion state local so parent/viewer activity never resets it.
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => {

@@ -59,6 +59,13 @@ export default defineConfig({
       output: {
         manualChunks: {
           vendor: ["react", "react-dom"],
+          engine: [
+            "./src/engine/PanoramaRenderer.ts",
+            "./src/engine/TileCache.ts",
+            "./src/engine/ViewController.ts",
+            "./src/engine/cube.ts",
+            "./src/engine/shaders.ts",
+          ],
         },
       },
     },

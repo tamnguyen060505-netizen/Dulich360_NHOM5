@@ -26,6 +26,46 @@ import { TileCache, tileKeyOf, visibleTiles, type TileKey } from "./TileCache";
 /** Faces in krpano order: front, back, left, right, up, down. */
 const FACES: readonly Face[] = ["f", "b", "l", "r", "u", "d"];
 
+/** Precomputed unit corner directions for each cube face (used for back-hemisphere culling). */
+const FACE_CORNERS: Record<Face, readonly { x: number; y: number; z: number }[]> = {
+  f: [
+    directionFromFaceUv("f", 0, 0),
+    directionFromFaceUv("f", 1, 0),
+    directionFromFaceUv("f", 0, 1),
+    directionFromFaceUv("f", 1, 1),
+  ],
+  b: [
+    directionFromFaceUv("b", 0, 0),
+    directionFromFaceUv("b", 1, 0),
+    directionFromFaceUv("b", 0, 1),
+    directionFromFaceUv("b", 1, 1),
+  ],
+  l: [
+    directionFromFaceUv("l", 0, 0),
+    directionFromFaceUv("l", 1, 0),
+    directionFromFaceUv("l", 0, 1),
+    directionFromFaceUv("l", 1, 1),
+  ],
+  r: [
+    directionFromFaceUv("r", 0, 0),
+    directionFromFaceUv("r", 1, 0),
+    directionFromFaceUv("r", 0, 1),
+    directionFromFaceUv("r", 1, 1),
+  ],
+  u: [
+    directionFromFaceUv("u", 0, 0),
+    directionFromFaceUv("u", 1, 0),
+    directionFromFaceUv("u", 0, 1),
+    directionFromFaceUv("u", 1, 1),
+  ],
+  d: [
+    directionFromFaceUv("d", 0, 0),
+    directionFromFaceUv("d", 1, 0),
+    directionFromFaceUv("d", 0, 1),
+    directionFromFaceUv("d", 1, 1),
+  ],
+};
+
 export interface ViewState {
   hlookat: number;
   vlookat: number;
@@ -133,6 +173,14 @@ export class PanoramaRenderer {
   private readonly uploadedBaseSlices = new Set<number>();
   private readonly viewProjectionMat = new Float32Array(16);
   private readonly cameraBasisMat = new Float32Array(9);
+  private cachedVisibleKey = {
+    level: -1,
+    hlookat: NaN,
+    vlookat: NaN,
+    fov: NaN,
+    aspect: NaN,
+  };
+  private cachedVisibleTiles: { tile: TileKey; priority: number }[] = [];
   private contextLost = false;
   private disposed = false;
   private readonly onContextLostCb?: () => void;
@@ -313,6 +361,8 @@ export class PanoramaRenderer {
     this.level = -1;
     this.baseAllocated = false;
     this.uploadedBaseSlices.clear();
+    this.cachedVisibleKey.level = -1;
+    this.cachedVisibleTiles = [];
     if (this.retryTimer !== null) {
       window.clearTimeout(this.retryTimer);
       this.retryTimer = null;
@@ -384,13 +434,33 @@ export class PanoramaRenderer {
       this.resetAtlasMapping(this.tileGrid);
     }
 
-    const tiles = visibleTiles(
-      this.cube,
-      level,
-      view,
-      aspect,
-      this.maxAtlasSlots,
-    );
+    let tiles: { tile: TileKey; priority: number }[];
+    const prev = this.cachedVisibleKey;
+    if (
+      prev.level === level &&
+      Math.abs(prev.hlookat - view.hlookat) < 0.25 &&
+      Math.abs(prev.vlookat - view.vlookat) < 0.25 &&
+      Math.abs(prev.fov - view.fov) < 0.25 &&
+      Math.abs(prev.aspect - aspect) < 0.005
+    ) {
+      tiles = this.cachedVisibleTiles;
+    } else {
+      tiles = visibleTiles(
+        this.cube,
+        level,
+        view,
+        aspect,
+        this.maxAtlasSlots,
+      );
+      this.cachedVisibleKey = {
+        level,
+        hlookat: view.hlookat,
+        vlookat: view.vlookat,
+        fov: view.fov,
+        aspect,
+      };
+      this.cachedVisibleTiles = tiles;
+    }
     for (const item of tiles) {
       this.cache.request(this.cube, item.tile, item.priority);
     }
@@ -469,8 +539,24 @@ export class PanoramaRenderer {
     );
     gl.uniform1i(this.uniforms.hasTiles, this.keyToSlot.size > 0 ? 1 : 0);
 
+    // Camera forward vector from the updated basis matrix (`-basis[2,5,8]`).
+    const fwdX = -this.cameraBasisMat[2];
+    const fwdY = -this.cameraBasisMat[5];
+    const fwdZ = -this.cameraBasisMat[8];
+
     for (let faceIndex = 0; faceIndex < FACES.length; faceIndex++) {
       const face = FACES[faceIndex];
+      const corners = FACE_CORNERS[face];
+      let anyInFront = false;
+      for (let c = 0; c < 4; c++) {
+        const corner = corners[c];
+        if (corner.x * fwdX + corner.y * fwdY + corner.z * fwdZ > 0) {
+          anyInFront = true;
+          break;
+        }
+      }
+      if (!anyInFront) continue;
+
       gl.uniform4f(
         this.uniforms.faceInfo,
         this.tileGrid,
