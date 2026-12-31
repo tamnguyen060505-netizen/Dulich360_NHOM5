@@ -27,6 +27,8 @@
  * table, so the tile the CPU selects is always the tile the GPU samples.
  */
 
+import { getTileProxyPrefix, rewriteAssetUrl } from "../tour/external";
+
 /** Faces in the order krpano uses them: front, back, left, right, up, down. */
 export const FACES = ["f", "b", "l", "r", "u", "d"] as const;
 export type Face = (typeof FACES)[number];
@@ -35,7 +37,7 @@ export type Face = (typeof FACES)[number];
 export const TILE_SIZE = 512;
 
 /** Base URL prefix that replaces the upstream origin for tile requests. */
-export const TILE_PROXY_PREFIX = "/tile";
+export const TILE_PROXY_PREFIX = getTileProxyPrefix();
 
 export interface CubeSource {
   /** krpano template with %s (face), %l (level) and %0v/%0h (index). */
@@ -416,22 +418,5 @@ export function mfovTangents(
  * and rejects unsafe URL schemes (e.g. `javascript:`, `data:`).
  */
 export function proxyAssetUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  const trimmed = url.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith("https://s3.hcm-1.cloud.cmctelecom.vn/")) {
-    return `${TILE_PROXY_PREFIX}/${trimmed.slice("https://s3.hcm-1.cloud.cmctelecom.vn/".length)}`;
-  }
-  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
-    return trimmed;
-  }
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return parsed.href;
-    }
-  } catch {
-    return null;
-  }
-  return null;
+  return rewriteAssetUrl(url);
 }

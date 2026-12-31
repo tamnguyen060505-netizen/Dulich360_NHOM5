@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "test": "node --import ./tests/ts-loader.mjs --test tests/*.test.ts",
     "extract": "node scripts/extract-tour-index.mjs",
     "proxy": "node scripts/tile-proxy.mjs"
   },

@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { encodeQr } from "../engine/qr";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import { sanitizeDownloadName } from "../tour/external";
 import { getSceneLabel, getUiText } from "../tour/i18n";
 import type { Scene } from "../tour/types";
 import {
@@ -120,10 +121,7 @@ export function ShareDialog({
   const downloadQr = () => {
     const canvas = canvasRef.current;
     if (!canvas || qrFailed) return;
-    const safeName = (scene?.name ?? "hcmc3d")
-      .replace(/[^a-zA-Z0-9._-]+/g, "_")
-      .replace(/^_+|_+$/g, "")
-      .slice(0, 64) || "hcmc3d";
+    const safeName = sanitizeDownloadName(scene?.name, "hcmc3d");
     const link = document.createElement("a");
     link.download = `${safeName}-qr.png`;
     link.href = canvas.toDataURL("image/png");

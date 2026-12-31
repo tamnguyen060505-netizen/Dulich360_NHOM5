@@ -97,11 +97,31 @@ export const tourActions = {
 
   /** Returns to the previous scene, if there is one. */
   back() {
-    const { history } = tourStore.getState();
+    const { history, visited } = tourStore.getState();
     if (history.length === 0) return;
+    const previous = history[history.length - 1];
+    const nextVisited = [
+      previous,
+      ...visited.filter((name) => name !== previous),
+    ].slice(0, 24);
     tourStore.setState({
-      currentScene: history[history.length - 1],
+      currentScene: previous,
       history: history.slice(0, -1),
+      visited: nextVisited,
+    });
+  },
+
+  /** Resets the tour store back to its initial state. */
+  reset() {
+    activeLoad = null;
+    tourStore.setState({
+      index: null,
+      sceneMap: new Map(),
+      loading: true,
+      error: null,
+      currentScene: null,
+      history: [],
+      visited: [],
     });
   },
 };

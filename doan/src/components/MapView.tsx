@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import { buildOsmTileUrl } from "../tour/external";
 import { getSceneLabel, getUiText } from "../tour/i18n";
 import type { MapData, MapMarker, Scene } from "../tour/types";
 import { CloseIcon, CrosshairIcon, MinusIcon, PlusIcon } from "./Icons";
@@ -37,11 +38,8 @@ const unproject = (px: number, py: number, zoom: number) => {
   return { lat: Math.max(-85, Math.min(85, lat)), lng };
 };
 
-const tileUrl = (x: number, y: number, z: number) => {
-  const n = 2 ** z;
-  const wx = ((x % n) + n) % n;
-  return `https://tile.openstreetmap.org/${z}/${wx}/${y}.png`;
-};
+const tileUrl = (x: number, y: number, z: number) =>
+  buildOsmTileUrl(x, y, z) ?? "";
 
 const tileImageCache = new Map<string, HTMLImageElement>();
 const MAX_CACHED_TILE_IMAGES = 256;
