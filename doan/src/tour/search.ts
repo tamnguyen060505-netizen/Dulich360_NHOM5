@@ -27,12 +27,22 @@ export interface CollectionNeighbors {
   total: number;
 }
 
-/** Precomputes diacritic-folded search haystacks for a scene list. */
+const searchIndexCache = new WeakMap<Scene[], Map<string, SearchRecord[]>>();
+
+/** Precomputes (and caches per scenes/language) diacritic-folded search haystacks. */
 export function buildSearchIndex(
   scenes: Scene[],
   language: string,
 ): SearchRecord[] {
-  return scenes.map((scene) => {
+  let byLang = searchIndexCache.get(scenes);
+  if (!byLang) {
+    byLang = new Map();
+    searchIndexCache.set(scenes, byLang);
+  }
+  const cached = byLang.get(language);
+  if (cached) return cached;
+
+  const built = scenes.map((scene) => {
     const label = getSceneLabel(scene, language);
     const collectionLabel = getCollectionLabel(scene.collection, language);
     const allLabels = [
@@ -50,6 +60,8 @@ export function buildSearchIndex(
       haystack: normalizeSearchText(allLabels.join(" ")),
     };
   });
+  byLang.set(language, built);
+  return built;
 }
 
 /** Filters a precomputed search index by query terms and optional collection. */
@@ -89,13 +101,14 @@ export function filterSearchIndex(
 export function getCollectionNeighbors(
   scenes: Scene[],
   currentScene: Scene | null,
+  collectionMap?: Map<string, Scene[]>,
 ): CollectionNeighbors {
   if (!currentScene) {
     return { prev: null, next: null, position: 0, total: 0 };
   }
-  const siblings = scenes.filter(
-    (s) => s.collection === currentScene.collection,
-  );
+  const siblings =
+    collectionMap?.get(currentScene.collection) ??
+    scenes.filter((s) => s.collection === currentScene.collection);
   const idx = siblings.findIndex((s) => s.name === currentScene.name);
   if (idx < 0 || siblings.length <= 1) {
     return {

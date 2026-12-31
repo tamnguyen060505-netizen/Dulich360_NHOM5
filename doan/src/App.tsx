@@ -64,6 +64,7 @@ type Overlay = "none" | "map" | "gallery" | "share" | "autotour";
 export default function App() {
   const index = useStore(tourStore, (s) => s.index);
   const sceneMap = useStore(tourStore, (s) => s.sceneMap);
+  const collectionMap = useStore(tourStore, (s) => s.collectionMap);
   const loading = useStore(tourStore, (s) => s.loading);
   const error = useStore(tourStore, (s) => s.error);
   const currentSceneName = useStore(tourStore, (s) => s.currentScene);
@@ -236,8 +237,11 @@ export default function App() {
 
   // Sibling scenes in the current collection for quick Prev / Next stepping.
   const collectionNeighbors = useMemo(
-    () => (index ? getCollectionNeighbors(index.scenes, currentScene) : { prev: null, next: null, position: 0, total: 0 }),
-    [index, currentScene],
+    () =>
+      index
+        ? getCollectionNeighbors(index.scenes, currentScene, collectionMap)
+        : { prev: null, next: null, position: 0, total: 0 },
+    [index, currentScene, collectionMap],
   );
 
   const initialLookAtForScene =
@@ -574,6 +578,7 @@ export default function App() {
           mode={panel}
           scenes={index.scenes}
           sceneMap={sceneMap}
+          collectionMap={collectionMap}
           visited={visited}
           currentSceneName={currentScene?.name ?? null}
           language={language}

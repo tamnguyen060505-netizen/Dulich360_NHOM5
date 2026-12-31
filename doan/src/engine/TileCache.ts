@@ -40,6 +40,7 @@ interface Entry {
 }
 
 interface QueueItem {
+  key: string;
   tile: TileKey;
   url: string;
   priority: number;
@@ -89,6 +90,9 @@ export class TileCache {
     if (!entry) return null;
     if (entry.state === "ready") {
       entry.lastUsed = ++this.clock;
+      // Refresh Map insertion order for O(1) LRU eviction.
+      this.entries.delete(key);
+      this.entries.set(key, entry);
       return entry.image;
     }
     return null;
@@ -114,6 +118,8 @@ export class TileCache {
     const existing = this.entries.get(key);
     if (existing) {
       existing.lastUsed = ++this.clock;
+      this.entries.delete(key);
+      this.entries.set(key, existing);
       if (existing.state === "ready" || existing.state === "loading") {
         if (this.queued.has(key)) this.reprioritize(key, priority);
         return;
@@ -133,6 +139,7 @@ export class TileCache {
     const resolved =
       url ?? tileUrl(cube, tile.face, tile.level, tile.v, tile.h);
 
+    this.entries.delete(key);
     this.entries.set(key, {
       key,
       image: null,
@@ -142,15 +149,13 @@ export class TileCache {
       retries: existing ? existing.retries : 0,
       nextRetryAt: 0,
     });
-    this.queue.push({ tile, url: resolved, priority });
+    this.queue.push({ key, tile, url: resolved, priority });
     this.queued.add(key);
     this.pump();
   }
 
   private reprioritize(key: string, priority: number): void {
-    const index = this.queue.findIndex(
-      (item) => tileKeyOf(item.tile) === key,
-    );
+    const index = this.queue.findIndex((item) => item.key === key);
     if (index < 0) return;
     if (priority >= this.queue[index].priority) return;
     this.queue[index].priority = priority;
@@ -166,7 +171,7 @@ export class TileCache {
         }
       }
       const [next] = this.queue.splice(bestIndex, 1);
-      this.queued.delete(tileKeyOf(next.tile));
+      this.queued.delete(next.key);
       this.start(next);
     }
   }
@@ -216,17 +221,16 @@ export class TileCache {
     image.src = item.url;
   }
 
-  /** Drops the least recently used tiles beyond the memory budget. */
+  /** Drops the least recently used tiles beyond the memory budget in O(1) amortized time. */
   private evict(): void {
     if (this.entries.size <= this.maxTiles) return;
-    const candidates = [...this.entries.values()]
-      .filter((e) => e.state === "ready" || e.state === "error")
-      .sort((a, b) => a.lastUsed - b.lastUsed);
     let excess = this.entries.size - this.maxTiles;
-    for (const entry of candidates) {
+    for (const [key, entry] of this.entries) {
       if (excess <= 0) break;
-      this.entries.delete(entry.key);
-      excess--;
+      if (entry.state === "ready" || entry.state === "error") {
+        this.entries.delete(key);
+        excess--;
+      }
     }
   }
 
@@ -280,8 +284,10 @@ export function visibleTiles(
   const uy = cosPitch;
   const uz = cosYaw * sinPitch;
 
-  const marked = new Set<string>();
-  const samples = 18;
+  const faceIndexOf: Record<Face, number> = { f: 0, b: 1, l: 2, r: 3, u: 4, d: 5 };
+  const marked = new Set<number>();
+  // Scale sampling density with grid resolution to cut redundant raycasts.
+  const samples = grid <= 4 ? 10 : 14;
   const samplesX = samples * 2;
 
   for (let sy = 0; sy <= samples; sy++) {
@@ -302,9 +308,9 @@ export function visibleTiles(
 
       const ix = tileIndexAt(u, span, grid);
       const iy = tileIndexAt(v, span, grid);
-      const key = `${face}/${level}/${iy + 1}/${ix + 1}`;
-      if (marked.has(key)) continue;
-      marked.add(key);
+      const packed = (faceIndexOf[face] << 16) | ((iy + 1) << 8) | (ix + 1);
+      if (marked.has(packed)) continue;
+      marked.add(packed);
       // Prioritize tiles near the screen center (`a, b ≈ 0`).
       out.push({
         tile: { face, level, v: iy + 1, h: ix + 1 },
@@ -313,16 +319,19 @@ export function visibleTiles(
     }
   }
 
-  for (const item of [...out]) {
+  const baseCount = out.length;
+  for (let i = 0; i < baseCount; i++) {
+    const item = out[i];
+    const fIdx = faceIndexOf[item.tile.face];
     for (let dv = -1; dv <= 1; dv++) {
       for (let dh = -1; dh <= 1; dh++) {
         if (dv === 0 && dh === 0) continue;
         const v = item.tile.v + dv;
         const h = item.tile.h + dh;
         if (v < 1 || h < 1 || v > grid || h > grid) continue;
-        const key = `${item.tile.face}/${level}/${v}/${h}`;
-        if (marked.has(key)) continue;
-        marked.add(key);
+        const packed = (fIdx << 16) | (v << 8) | h;
+        if (marked.has(packed)) continue;
+        marked.add(packed);
         out.push({
           tile: { face: item.tile.face, level, v, h },
           priority: item.priority + 0.75,

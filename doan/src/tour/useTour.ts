@@ -3,11 +3,12 @@
  */
 import { create, type Store } from "./store";
 import type { Scene, TourIndex } from "./types";
-import { indexScenes } from "./types";
+import { indexScenes, scenesByCollection } from "./types";
 
 export interface TourState {
   index: TourIndex | null;
   sceneMap: Map<string, Scene>;
+  collectionMap: Map<string, Scene[]>;
   loading: boolean;
   error: string | null;
   currentScene: string | null;
@@ -20,6 +21,7 @@ export interface TourState {
 const initialState: TourState = {
   index: null,
   sceneMap: new Map(),
+  collectionMap: new Map(),
   loading: true,
   error: null,
   currentScene: null,
@@ -55,7 +57,8 @@ export const tourActions = {
         }
         const index = raw as TourIndex;
         const sceneMap = indexScenes(index.scenes);
-        tourStore.setState({ index, sceneMap, loading: false });
+        const collectionMap = scenesByCollection(index.scenes);
+        tourStore.setState({ index, sceneMap, collectionMap, loading: false });
       } catch (error) {
         tourStore.setState({
           loading: false,
@@ -117,6 +120,7 @@ export const tourActions = {
     tourStore.setState({
       index: null,
       sceneMap: new Map(),
+      collectionMap: new Map(),
       loading: true,
       error: null,
       currentScene: null,

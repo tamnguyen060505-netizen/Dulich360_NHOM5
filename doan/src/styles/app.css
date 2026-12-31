@@ -1667,3 +1667,16 @@ select {
   }
 }
 
+/* Skip layout/paint for off-screen rows and media cards in large lists. */
+.scene-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
+}
+
+.gallery__card,
+.gallery__photo,
+.autotour__card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
+

@@ -360,14 +360,14 @@ export function MapView({
     const originY = origin.ny * scale;
 
     let closest: IndexedMarker | null = null;
-    let bestDist = 15;
+    let bestDistSq = 15 * 15;
     for (const marker of allMarkers) {
       if (!marker.scene) continue;
-      const mx = marker.nx * scale - originX + rect.width / 2;
-      const my = marker.ny * scale - originY + rect.height / 2;
-      const dist = Math.hypot(mx - x, my - y);
-      if (dist <= bestDist) {
-        bestDist = dist;
+      const dx = marker.nx * scale - originX + rect.width / 2 - x;
+      const dy = marker.ny * scale - originY + rect.height / 2 - y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= bestDistSq) {
+        bestDistSq = distSq;
         closest = marker;
       }
     }
